@@ -172,6 +172,37 @@
     padding: 20px;
     text-align: center;
   }
+  .wave-alt-wrap {
+    padding: 10px 14px 14px;
+    border-top: 1px solid var(--border);
+  }
+  .wave-alt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .wave-alt-table th,
+  .wave-alt-table td {
+    padding: 5px 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .wave-alt-table th {
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: .04em;
+  }
+  .wave-alt-table tr:last-child td {
+    border-bottom: none;
+  }
+  .wave-alt-note {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 11px;
+  }
   footer {
     text-align: center;
     color: var(--muted);
@@ -378,6 +409,31 @@
 
     applyWaveSelection();
     section.appendChild(panel);
+
+    const altWrap = document.createElement("div");
+    altWrap.className = "wave-alt-wrap";
+    altWrap.innerHTML = `
+      <table class="wave-alt-table">
+        <thead>
+          <tr>
+            <th>Pressure</th>
+            <th>Approx. Altitude (ft)</th>
+            <th>Approx. Altitude (m)</th>
+            <th>Flight Level</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>1000 mb</td><td>~350 ft</td><td>~110 m</td><td>&mdash;</td></tr>
+          <tr><td>950 mb</td><td>~1,800 ft</td><td>~550 m</td><td>&mdash;</td></tr>
+          <tr><td>850 mb</td><td>~4,800 ft</td><td>~1,450 m</td><td>~FL050</td></tr>
+          <tr><td>700 mb</td><td>~9,900 ft</td><td>~3,000 m</td><td>~FL100</td></tr>
+          <tr><td>500 mb</td><td>~18,300 ft</td><td>~5,600 m</td><td>~FL180</td></tr>
+        </tbody>
+      </table>
+      <div class="wave-alt-note">Approximate ISA standard-atmosphere MSL altitudes (varies with QNH and temperature).</div>
+    `;
+    section.appendChild(altWrap);
+
     graphsEl.appendChild(section);
   }
 

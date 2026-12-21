@@ -130,6 +130,12 @@
     color: var(--muted);
     font-size: 12px;
   }
+  .wave-controls .wave-selects {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
   .wave-panel {
     background: #fff;
     color: #111;
@@ -145,20 +151,26 @@
   }
   .wave-panel .wave-row {
     display: flex;
-    align-items: stretch;
+    align-items: flex-start;
     justify-content: center;
     gap: 6px;
     max-width: 100%;
   }
   .wave-panel img.wave-body {
-    max-width: calc(100% - 64px);
+    max-width: calc(100% - 70px);
     height: auto;
     object-fit: contain;
   }
   .wave-panel img.wave-side {
-    max-height: 460px;
+    max-height: 560px;
     width: auto;
     object-fit: contain;
+  }
+  .wave-error {
+    color: #b91c1c;
+    font-size: 13px;
+    padding: 20px;
+    text-align: center;
   }
   footer {
     text-align: center;
@@ -200,11 +212,23 @@
   const BASE = "https://app.stratus.org.uk/blip/graph/";
   const RASP_CDN = "https://cdn19.mrsap.org";
   const WAVE_PARAMS = [
-    { param: "press950", label: "Vertical Velocity & Wind at 950 mb" },
-    { param: "press850", label: "Vertical Velocity & Wind at 850 mb" },
-    { param: "press700", label: "Vertical Velocity & Wind at 700 mb" }
+    { param: "press950",    label: "Vertical Velocity & Wind at 950 mb" },
+    { param: "press1000",   label: "Vertical Velocity & Wind at 1000 mb" },
+    { param: "press850",    label: "Vertical Velocity & Wind at 850 mb" },
+    { param: "press700",    label: "Vertical Velocity & Wind at 700 mb" },
+    { param: "press500",    label: "Vertical Velocity & Wind at 500 mb" },
+    { param: "blwind",      label: "BL Avg. Wind" },
+    { param: "bltopwind",   label: "Wind at BL Top" },
+    { param: "sfcwind",     label: "Sfc. Wind (10 m)" },
+    { param: "blwindshear", label: "BL Wind Shear" },
+    { param: "blcloudpct",  label: "BL Cloud Cover" },
+    { param: "zsfclcl",     label: "Cu Cloudbase (Sfc. LCL) MSL" },
+    { param: "rain1",       label: "Rain" },
+    { param: "wstar",       label: "Thermal Updraft Velocity (W*)" },
+    { param: "hbl",         label: "BL Top" }
   ];
   const WAVE_HOURS = ["0900", "1000", "1100", "1200", "1300", "1400", "1500"];
+  let selectedWaveParam = "press950";
   let selectedWaveHour = "1200";
 
   const graphs = [
@@ -254,7 +278,7 @@
     return `${RASP_CDN}/${model}${suffix}/FCST/${param}.curr.${hour}lst.d2.${part}.png`;
   }
 
-  function renderWaveCards(offset) {
+  function renderWaveCard(offset) {
     const { model, suffix, note } = waveModelForOffset(offset);
     const section = document.createElement("div");
     section.className = "card";
@@ -263,89 +287,104 @@
     bar.className = "wave-controls";
 
     const info = document.createElement("div");
-    info.innerHTML = `<strong style="font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);">Wave Vertical Velocity Maps</strong><div class="sub">${note} &middot; ft/min fixed scale</div>`;
+    info.innerHTML = `<strong style="font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);">Scotland Wave &amp; Map Viewer</strong><div class="sub">${note}</div>`;
     bar.appendChild(info);
 
-    const timeWrap = document.createElement("div");
-    timeWrap.style.display = "flex";
-    timeWrap.style.alignItems = "center";
-    timeWrap.style.gap = "8px";
+    const selects = document.createElement("div");
+    selects.className = "wave-selects";
 
-    const timeLabel = document.createElement("label");
-    timeLabel.htmlFor = "wave-hour";
-    timeLabel.className = "sub";
-    timeLabel.textContent = "Time (GMT):";
-    timeWrap.appendChild(timeLabel);
+    const paramSelect = document.createElement("select");
+    paramSelect.id = "wave-param";
+    paramSelect.title = "Select parameter";
+    WAVE_PARAMS.forEach(w => {
+      const opt = document.createElement("option");
+      opt.value = w.param;
+      opt.textContent = w.label;
+      if (w.param === selectedWaveParam) opt.selected = true;
+      paramSelect.appendChild(opt);
+    });
+    selects.appendChild(paramSelect);
 
     const timeSelect = document.createElement("select");
     timeSelect.id = "wave-hour";
+    timeSelect.title = "Select time (GMT)";
     WAVE_HOURS.forEach(h => {
       const opt = document.createElement("option");
       opt.value = h;
-      opt.textContent = h;
+      opt.textContent = `${h} GMT`;
       if (h === selectedWaveHour) opt.selected = true;
       timeSelect.appendChild(opt);
     });
-    timeSelect.addEventListener("change", () => {
-      selectedWaveHour = timeSelect.value;
-      updateWaveImages(model, suffix, selectedWaveHour);
-    });
-    timeWrap.appendChild(timeSelect);
-    bar.appendChild(timeWrap);
+    selects.appendChild(timeSelect);
+    bar.appendChild(selects);
     section.appendChild(bar);
 
-    WAVE_PARAMS.forEach(w => {
-      const h2 = document.createElement("h2");
-      h2.textContent = w.label;
-      section.appendChild(h2);
+    const panel = document.createElement("div");
+    panel.className = "wave-panel";
 
-      const panel = document.createElement("div");
-      panel.className = "wave-panel";
+    const head = document.createElement("img");
+    head.className = "wave-head";
+    head.alt = "Forecast title";
+    panel.appendChild(head);
 
-      const head = document.createElement("img");
-      head.className = "wave-head";
-      head.dataset.waveParam = w.param;
-      head.dataset.wavePart = "head";
-      head.alt = `${w.label} title`;
-      head.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "head");
-      panel.appendChild(head);
+    const row = document.createElement("div");
+    row.className = "wave-row";
 
-      const row = document.createElement("div");
-      row.className = "wave-row";
+    const body = document.createElement("img");
+    body.className = "wave-body";
+    body.alt = "Scotland RASP forecast map";
+    row.appendChild(body);
 
-      const body = document.createElement("img");
-      body.className = "wave-body";
-      body.dataset.waveParam = w.param;
-      body.dataset.wavePart = "body";
-      body.alt = `${w.label} map`;
-      body.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "body");
-      row.appendChild(body);
+    const side = document.createElement("img");
+    side.className = "wave-side";
+    side.alt = "Scale legend";
+    row.appendChild(side);
 
-      const side = document.createElement("img");
-      side.className = "wave-side";
-      side.dataset.waveParam = w.param;
-      side.dataset.wavePart = "side";
-      side.alt = `${w.label} scale`;
-      side.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "side");
-      row.appendChild(side);
+    panel.appendChild(row);
 
-      panel.appendChild(row);
-      section.appendChild(panel);
+    const errEl = document.createElement("div");
+    errEl.className = "wave-error";
+    errEl.style.display = "none";
+    panel.appendChild(errEl);
+
+    function applyWaveSelection() {
+      const p = selectedWaveParam;
+      const h = selectedWaveHour;
+      errEl.style.display = "none";
+      row.style.display = "flex";
+      head.style.display = "block";
+      side.style.display = "block";
+      head.src = waveImgUrl(model, suffix, p, h, "head");
+      body.src = waveImgUrl(model, suffix, p, h, "body");
+      side.src = waveImgUrl(model, suffix, p, h, "side");
+    }
+
+    body.onerror = () => {
+      row.style.display = "none";
+      errEl.textContent = `Map not available for ${model}${suffix} / ${selectedWaveParam} at ${selectedWaveHour} GMT.`;
+      errEl.style.display = "block";
+    };
+    head.onerror = () => { head.style.display = "none"; };
+    side.onerror = () => { side.style.display = "none"; };
+
+    paramSelect.addEventListener("change", () => {
+      selectedWaveParam = paramSelect.value;
+      applyWaveSelection();
+    });
+    timeSelect.addEventListener("change", () => {
+      selectedWaveHour = timeSelect.value;
+      applyWaveSelection();
     });
 
+    applyWaveSelection();
+    section.appendChild(panel);
     graphsEl.appendChild(section);
-  }
-
-  function updateWaveImages(model, suffix, hour) {
-    document.querySelectorAll("img[data-wave-param]").forEach(img => {
-      img.src = waveImgUrl(model, suffix, img.dataset.waveParam, hour, img.dataset.wavePart);
-    });
   }
 
   function render(day) {
     graphsEl.innerHTML = "";
     const selected = days.find(d => d.value === day) || days[0];
-    renderWaveCards(selected.offset);
+    renderWaveCard(selected.offset);
 
     graphs.forEach(g => {
       const card = document.createElement("div");

@@ -12,7 +12,6 @@
     --muted: #94a3b8;
     --accent: #4fa3e0;
   }
-  --dummy
   * { box-sizing: border-box; }
   body {
     margin: 0;
@@ -118,6 +117,49 @@
     border: none;
     background: #fff;
   }
+  .wave-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .wave-controls .sub {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .wave-panel {
+    background: #fff;
+    color: #111;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .wave-panel img.wave-head {
+    max-width: 100%;
+    height: auto;
+  }
+  .wave-panel .wave-row {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .wave-panel img.wave-body {
+    max-width: calc(100% - 64px);
+    height: auto;
+    object-fit: contain;
+  }
+  .wave-panel img.wave-side {
+    max-height: 460px;
+    width: auto;
+    object-fit: contain;
+  }
   footer {
     text-align: center;
     color: var(--muted);
@@ -156,6 +198,14 @@
 <script>
   const TP = "PCS";
   const BASE = "https://app.stratus.org.uk/blip/graph/";
+  const RASP_CDN = "https://cdn19.mrsap.org";
+  const WAVE_PARAMS = [
+    { param: "press950", label: "Vertical Velocity & Wind at 950 mb" },
+    { param: "press850", label: "Vertical Velocity & Wind at 850 mb" },
+    { param: "press700", label: "Vertical Velocity & Wind at 700 mb" }
+  ];
+  const WAVE_HOURS = ["0900", "1000", "1100", "1200", "1300", "1400", "1500"];
+  let selectedWaveHour = "1200";
 
   const graphs = [
     { id: "blip_main",     file: "blip_main.php",     label: "Overview" },
@@ -177,7 +227,7 @@
     const d = new Date(today);
     d.setDate(today.getDate() + i);
     const label = d.toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "short" });
-    days.push({ value: dayNames[d.getDay()], label });
+    days.push({ value: dayNames[d.getDay()], label, offset: i });
   }
 
   const daySelect = document.getElementById("day");
@@ -194,8 +244,109 @@
     return `${BASE}${file}?day=${encodeURIComponent(day)}&tp=${TP}`;
   }
 
+  function waveModelForOffset(offset) {
+    if (offset <= 1) return { model: "UKGM", suffix: offset === 0 ? "" : "+1", note: "UKGM (Scotland 2 km)" };
+    if (offset === 2) return { model: "UK4", suffix: "+2", note: "UK4 (4 km)" };
+    return { model: "UK12", suffix: `+${offset}`, note: "UK12 (12 km)" };
+  }
+
+  function waveImgUrl(model, suffix, param, hour, part) {
+    return `${RASP_CDN}/${model}${suffix}/FCST/${param}.curr.${hour}lst.d2.${part}.png`;
+  }
+
+  function renderWaveCards(offset) {
+    const { model, suffix, note } = waveModelForOffset(offset);
+    const section = document.createElement("div");
+    section.className = "card";
+
+    const bar = document.createElement("div");
+    bar.className = "wave-controls";
+
+    const info = document.createElement("div");
+    info.innerHTML = `<strong style="font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);">Wave Vertical Velocity Maps</strong><div class="sub">${note} &middot; ft/min fixed scale</div>`;
+    bar.appendChild(info);
+
+    const timeWrap = document.createElement("div");
+    timeWrap.style.display = "flex";
+    timeWrap.style.alignItems = "center";
+    timeWrap.style.gap = "8px";
+
+    const timeLabel = document.createElement("label");
+    timeLabel.htmlFor = "wave-hour";
+    timeLabel.className = "sub";
+    timeLabel.textContent = "Time (GMT):";
+    timeWrap.appendChild(timeLabel);
+
+    const timeSelect = document.createElement("select");
+    timeSelect.id = "wave-hour";
+    WAVE_HOURS.forEach(h => {
+      const opt = document.createElement("option");
+      opt.value = h;
+      opt.textContent = h;
+      if (h === selectedWaveHour) opt.selected = true;
+      timeSelect.appendChild(opt);
+    });
+    timeSelect.addEventListener("change", () => {
+      selectedWaveHour = timeSelect.value;
+      updateWaveImages(model, suffix, selectedWaveHour);
+    });
+    timeWrap.appendChild(timeSelect);
+    bar.appendChild(timeWrap);
+    section.appendChild(bar);
+
+    WAVE_PARAMS.forEach(w => {
+      const h2 = document.createElement("h2");
+      h2.textContent = w.label;
+      section.appendChild(h2);
+
+      const panel = document.createElement("div");
+      panel.className = "wave-panel";
+
+      const head = document.createElement("img");
+      head.className = "wave-head";
+      head.dataset.waveParam = w.param;
+      head.dataset.wavePart = "head";
+      head.alt = `${w.label} title`;
+      head.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "head");
+      panel.appendChild(head);
+
+      const row = document.createElement("div");
+      row.className = "wave-row";
+
+      const body = document.createElement("img");
+      body.className = "wave-body";
+      body.dataset.waveParam = w.param;
+      body.dataset.wavePart = "body";
+      body.alt = `${w.label} map`;
+      body.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "body");
+      row.appendChild(body);
+
+      const side = document.createElement("img");
+      side.className = "wave-side";
+      side.dataset.waveParam = w.param;
+      side.dataset.wavePart = "side";
+      side.alt = `${w.label} scale`;
+      side.src = waveImgUrl(model, suffix, w.param, selectedWaveHour, "side");
+      row.appendChild(side);
+
+      panel.appendChild(row);
+      section.appendChild(panel);
+    });
+
+    graphsEl.appendChild(section);
+  }
+
+  function updateWaveImages(model, suffix, hour) {
+    document.querySelectorAll("img[data-wave-param]").forEach(img => {
+      img.src = waveImgUrl(model, suffix, img.dataset.waveParam, hour, img.dataset.wavePart);
+    });
+  }
+
   function render(day) {
     graphsEl.innerHTML = "";
+    const selected = days.find(d => d.value === day) || days[0];
+    renderWaveCards(selected.offset);
+
     graphs.forEach(g => {
       const card = document.createElement("div");
       card.className = "card";

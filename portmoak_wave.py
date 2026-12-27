@@ -8,7 +8,9 @@ No external dependencies required (Python 3 stdlib only).
 from __future__ import annotations
 
 import argparse
+import datetime
 import html
+import json
 import math
 import os
 import re
@@ -22,6 +24,10 @@ PORTMOAK_LAT = 56.1890376
 PORTMOAK_LON = -3.3218315
 
 APP19_URL = "https://app.stratus.org.uk/blip/help/app19.php"
+SKEWT_URL = "https://app19.mrsap.org/skewt/pull-skewt.php"
+DASHBOARD_URL = "https://johnthomas22.github.io/portmoak_PCS.html"
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+SOUNDING_LEVELS = [925, 850, 800, 750, 700, 600, 500]
 
 PRESS_LEVELS = ["press950", "press850", "press700", "press500"]
 WIND_LEVEL_PARAMS = [
@@ -233,6 +239,135 @@ def scan_nearby_wave(
     return best
 
 
+def skewt_url_for(period: str, hour_hhmm: str, tp: str = "PCS") -> str:
+    """Build the RASP Skew-T PNG URL matching custom-soundings logic."""
+    p = (period or "").strip().lstrip("+")
+    if not p or p == "0":
+        region = "UK4"
+    elif p in ("1", "2"):
+        region = f"UK4%2b{p}"
+    else:
+        region = f"UK12%2b{p}"
+    return f"{SKEWT_URL}?region={region}&time={hour_hhmm}&tp={tp}"
+
+
+def parse_valid_date_iso(valid_date: Optional[str]) -> Optional[str]:
+    """Convert RASP valid date like '28 Dec 2026' to '2026-12-28'."""
+    if not valid_date:
+        return None
+    for fmt in ("%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.datetime.strptime(valid_date.strip(), fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return None
+
+
+def fetch_sounding_summary(
+    valid_date: Optional[str], hour_hhmm: str, timeout: int = 15
+) -> Optional[str]:
+    """Fetch Open-Meteo pressure-level sounding and summarize stability/moisture."""
+    iso_date = parse_valid_date_iso(valid_date)
+    if not iso_date:
+        return None
+    target_time = f"{iso_date}T{hour_hhmm[:2]}:00"
+
+    hourly_vars = ["freezing_level_height"]
+    for p in SOUNDING_LEVELS:
+        hourly_vars.extend(
+            [
+                f"temperature_{p}hPa",
+                f"relative_humidity_{p}hPa",
+                f"geopotential_height_{p}hPa",
+            ]
+        )
+    query = urllib.parse.urlencode(
+        {
+            "latitude": f"{PORTMOAK_LAT:.4f}",
+            "longitude": f"{PORTMOAK_LON:.4f}",
+            "hourly": ",".join(hourly_vars),
+            "timezone": "GMT",
+            "forecast_days": "4",
+        }
+    )
+    url = f"{OPEN_METEO_URL}?{query}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "RASPlookup/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+    hourly = data.get("hourly") or {}
+    times = hourly.get("time") or []
+    if target_time not in times:
+        return None
+    idx = times.index(target_time)
+
+    def _val(key: str) -> Optional[float]:
+        arr = hourly.get(key)
+        if not arr or idx >= len(arr):
+            return None
+        return arr[idx]
+
+    frz_m = _val("freezing_level_height")
+    profile = []
+    for p in SOUNDING_LEVELS:
+        t = _val(f"temperature_{p}hPa")
+        rh = _val(f"relative_humidity_{p}hPa")
+        z = _val(f"geopotential_height_{p}hPa")
+        if t is not None and z is not None:
+            profile.append((p, z, t, rh))
+
+    # Find the most stable layer (lowest environmental lapse rate in C/km)
+    best_layer = None
+    for i in range(len(profile) - 1):
+        p1, z1, t1, _ = profile[i]
+        p2, z2, t2, _ = profile[i + 1]
+        dz_km = (z2 - z1) / 1000.0
+        if dz_km <= 0.1:
+            continue
+        lapse_c_per_km = (t1 - t2) / dz_km  # negative = inversion (warms with height)
+        if best_layer is None or lapse_c_per_km < best_layer[0]:
+            best_layer = (lapse_c_per_km, p1, p2, z1, z2)
+
+    parts = []
+    if frz_m is not None:
+        frz_ft = round((frz_m * 3.28084) / 100) * 100
+        parts.append(f"Frz lvl ~{frz_ft:,.0f} ft ({frz_m:.0f} m)")
+
+    if best_layer is not None:
+        lapse, p1, p2, z1, z2 = best_layer
+        ft1 = round((z1 * 3.28084) / 100) * 100
+        ft2 = round((z2 * 3.28084) / 100) * 100
+        if lapse < 0:
+            kind = "inversion"
+        elif lapse < 4.5:
+            kind = "strong stable layer"
+        elif lapse < 6.0:
+            kind = "stable layer"
+        else:
+            kind = "weak stability"
+        parts.append(
+            f"{kind} {p1}-{p2}mb (~{ft1:,.0f}-{ft2:,.0f} ft, {lapse:+.1f} C/km)"
+        )
+
+    rh_map = {p: rh for p, _, _, rh in profile if rh is not None}
+    rh_bits = []
+    if 925 in rh_map:
+        rh_bits.append(f"925={rh_map[925]:.0f}%")
+    if 850 in rh_map:
+        rh_bits.append(f"850={rh_map[850]:.0f}%")
+    if 700 in rh_map:
+        rh_bits.append(f"700={rh_map[700]:.0f}%")
+    if 600 in rh_map:
+        rh_bits.append(f"600={rh_map[600]:.0f}%")
+    if rh_bits:
+        parts.append("RH " + " ".join(rh_bits))
+
+    return "Sounding (" + hour_hhmm + "): " + " | ".join(parts) if parts else None
+
+
 def send_ntfy(
     topic: str,
     title: str,
@@ -240,6 +375,9 @@ def send_ntfy(
     base_url: str = "https://ntfy.sh",
     token: Optional[str] = None,
     priority: str = "default",
+    attach_url: Optional[str] = None,
+    attach_filename: Optional[str] = None,
+    click_url: Optional[str] = None,
     timeout: int = 15,
 ) -> None:
     """Send a push notification via ntfy."""
@@ -250,6 +388,12 @@ def send_ntfy(
         "Tags": "airplane,wind_face",
         "Content-Type": "text/plain; charset=utf-8",
     }
+    if attach_url:
+        headers["Attach"] = attach_url
+    if attach_filename:
+        headers["Filename"] = attach_filename
+    if click_url:
+        headers["Click"] = click_url
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(
@@ -369,6 +513,14 @@ def main() -> int:
             f"{signed_w:+.0f} ft/min on {lvl} ({dir_label} of Portmoak)"
         )
 
+    sounding_summary = fetch_sounding_summary(valid_date, best_hhmm)
+    skewt_img = skewt_url_for(args.period, best_hhmm, "PCS")
+
+    if sounding_summary:
+        print()
+        print(sounding_summary)
+    print(f"Skew-T (PCS): {skewt_img}")
+
     print()
     max_score = max(h[2]["score"] for h in hourly_results)
     if max_score >= 6 or nearby_peak_abs >= 250:
@@ -413,6 +565,8 @@ def main() -> int:
         ]
         if nearby_summary:
             lines.append(nearby_summary)
+        if sounding_summary:
+            lines.append(sounding_summary)
         send_ntfy(
             topic=args.ntfy_topic,
             title=title,
@@ -420,6 +574,9 @@ def main() -> int:
             base_url=args.ntfy_url,
             token=args.ntfy_token,
             priority=priority,
+            attach_url=skewt_img,
+            attach_filename=f"portmoak_skewt_{best_hhmm}.png",
+            click_url=DASHBOARD_URL,
         )
         print(f"Sent ntfy notification to {args.ntfy_url.rstrip('/')}/{args.ntfy_topic}")
     return 0

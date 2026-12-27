@@ -25,13 +25,9 @@ jobs:
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
         run: python3 portmoak_wave.py --scan-grid
 
-      - name: Run Sunday preview on Fridays (UK4+2)
-        if: ${{ github.event_name == 'schedule' }}
+      - name: Run 2-day-ahead forecast (UK4+2)
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_URL: ${{ secrets.NTFY_URL }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
-        run: |
-          if [ "$(date -u +%u)" = "5" ]; then
-            python3 portmoak_wave.py --region UK4 --period 2 --scan-grid
-          fi
+        run: python3 portmoak_wave.py --region UK4 --period 2 --scan-grid

@@ -526,11 +526,11 @@ def main() -> int:
     if max_score >= 6 or nearby_peak_abs >= 250:
         short_verdict = "LIKELY"
         priority = "high"
-        verdict = "LIKELY — good wave indicators present; verify with Skew-T/sounding & Met Office."
+        verdict = "LIKELY — good wave indicators present; verify with Met Office briefing."
     elif max_score >= 4 or nearby_peak_abs >= 120:
         short_verdict = "POSSIBLE"
         priority = "default"
-        verdict = "POSSIBLE / MARGINAL — some wave signals; check full maps and soundings."
+        verdict = "POSSIBLE / MARGINAL — some wave signals; check full maps & Met Office."
     else:
         short_verdict = "UNLIKELY"
         priority = "low"
@@ -538,9 +538,8 @@ def main() -> int:
 
     print(f"Heuristic verdict (best hour {best_hhmm}, score {max_score}): {verdict}")
     print(
-        "Note: Vertical velocity is ft/min. Point checks are a quick screen—"
-        "always cross-check RASP maps, soundings (Scorer parameter/stability), "
-        "wind/rain, and official weather briefings before flying."
+        "Note: Vertical velocity is ft/min. Always cross-check RASP maps, "
+        "wind/rain, and official Met Office briefings before flying."
     )
 
     if args.ntfy_topic:
